@@ -1,0 +1,44 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: no
+  
+  tasks:
+    # Detect which package manager to use and install Python3 if needed
+    # Check for Python first
+    - name: Check for Python 3
+      ansible.builtin.raw: "which python3 || which python"
+      register: python_path
+      failed_when: false
+      changed_when: false
+      ignore_errors: yes
+
+    # Check if apt is available (Debian/Ubuntu)
+    - name: Check for apt-get
+      ansible.builtin.raw: "which apt-get"
+      register: apt_check
+      failed_when: false
+      changed_when: false
+
+    # Install Python3 on Alpine (apk)
+    - name: Install Python3 on Alpine
+      ansible.builtin.raw: "apk add --no-cache python3"
+      when: apt_check.rc != 0
+      changed_when: true
+      ignore_errors: yes
+
+    # Install Python3 on Debian/Ubuntu 22.04+ (if missing)
+    - name: Install Python3 on Debian/Ubuntu if missing
+      ansible.builtin.raw: "apt-get update && apt-get install -y python3"
+      when: apt_check.rc == 0 and python_path.rc != 0
+      changed_when: true
+      ignore_errors: yes
+
+    # Now gather facts
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    # Include the nginx role
+    - name: Deploy Nginx
+      ansible.builtin.include_role:
+        name: nginx

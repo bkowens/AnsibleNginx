@@ -1,0 +1,58 @@
+---
+- name: Verify Nginx Deployment
+  hosts: all
+  gather_facts: yes
+
+  tasks:
+    - name: Check nginx package is installed
+      ansible.builtin.command: apk info nginx
+      register: pkg_result
+      changed_when: false
+      failed_when: pkg_result.rc != 0
+
+    - name: Check nginx is running
+      ansible.builtin.command: ps aux | grep nginx | grep -v grep
+      register: proc_result
+      changed_when: false
+
+    - name: Check port 80 is listening
+      ansible.builtin.command: netstat -tlnp | grep :80 || ss -tlnp | grep :80
+      register: port_result
+      changed_when: false
+      failed_when: port_result.rc != 0
+
+    - name: Test HTTP response
+      ansible.builtin.uri:
+        url: "http://localhost:{{ nginx_listen_port }}/"
+        method: GET
+        status_code: [200, 404]
+      register: http_result
+
+    - name: Display HTTP response
+      ansible.builtin.debug:
+        var: http_result.content
+
+    - name: Check for Hello World in response
+      ansible.builtin.assert:
+        that:
+          - "'Hello World' in http_result.content.decode('utf-8') if http_result.content else false"
+        fail_msg: "'Hello World' not found in HTTP response!"
+        success_msg: "'Hello World' found in page!"
+
+    - name: Check for Operating System info
+      ansible.builtin.assert:
+        that:
+          - "'Operating System' in http_result.content.decode('utf-8') if http_result.content else false"
+        fail_msg: "Operating System info not found!"
+        success_msg: "Operating System info found!"
+
+    - name: Check for Linux Kernel info
+      ansible.builtin.assert:
+        that:
+          - "'Linux Kernel' in http_result.content.decode('utf-8') if http_result.content else false"
+        fail_msg: "Linux Kernel info not found!"
+        success_msg: "Linux Kernel info found!"
+
+    - name: All verification checks passed
+      ansible.builtin.debug:
+        msg: "All verification checks PASSED! ✓"

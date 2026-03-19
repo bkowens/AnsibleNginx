@@ -1,0 +1,28 @@
+---
+# Nginx handlers
+
+- name: restart nginx
+  ansible.builtin.service:
+    name: "{{ nginx_service }}"
+    state: restarted
+  when:
+    - ansible_os_family not in ["Alpine"]
+
+- name: restart nginx on alpine
+  ansible.builtin.command: rc-service nginx restart
+  changed_when: true
+  when:
+    - ansible_os_family == "Alpine"
+
+- name: reload nginx
+  ansible.builtin.service:
+    name: "{{ nginx_service }}"
+    state: reloaded
+  when:
+    - ansible_os_family not in ["Alpine"]
+
+- name: reload nginx on alpine
+  ansible.builtin.command: rc-service nginx restart
+  changed_when: true
+  when:
+    - ansible_os_family == "Alpine"

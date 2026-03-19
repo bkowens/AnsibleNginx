@@ -1,0 +1,251 @@
+---
+# Nginx installation and configuration tasks
+# Supports: Alpine (apk), Ubuntu/Debian (apt), CentOS/RHEL (yum/dnf)
+
+# ==========================================
+# Detect OS family and set package manager variables
+# ==========================================
+
+- name: Gather OS fact
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+    filter:
+      - ansible_os_family
+      - ansible_distribution
+      - ansible_distribution_version
+      - ansible_pkg_mgr
+
+# ==========================================
+# Alpine Linux (apk)
+# ==========================================
+
+- name: "[Alpine] Install Nginx package"
+  ansible.builtin.package:
+    name: "{{ nginx_package }}"
+    state: present
+  when:
+    - ansible_os_family == "Alpine"
+    - ansible_pkg_mgr == "apk"
+  tags:
+    - install
+
+- name: "[Alpine] Create document root directory"
+  ansible.builtin.file:
+    path: "{{ nginx_doc_root }}"
+    state: directory
+    mode: "0755"
+  when:
+    - ansible_os_family == "Alpine"
+  tags:
+    - config
+
+- name: "[Alpine] Create nginx default server configuration"
+  ansible.builtin.copy:
+    dest: "/etc/nginx/http.d/default.conf"
+    content: |
+      server {
+          listen 80 default_server;
+          listen [::]:80 default_server;
+          server_name _;
+          root {{ nginx_doc_root }};
+          index index.html index.htm;
+
+          location / {
+              try_files \$uri \$uri/ =404;
+          }
+      }
+    mode: "0644"
+    backup: yes
+  when:
+    - ansible_os_family == "Alpine"
+  notify: restart nginx
+  tags:
+    - config
+
+- name: "[Alpine] Start nginx directly as daemon"
+  ansible.builtin.command:
+    cmd: "nginx"
+    creates: /run/nginx.pid
+  when:
+    - ansible_os_family == "Alpine"
+  tags:
+    - service
+
+# ==========================================
+# Debian/Ubuntu (apt)
+# ==========================================
+
+- name: "[Debian/Ubuntu] Update apt cache"
+  ansible.builtin.apt:
+    update_cache: yes
+    cache_valid_time: 3600
+  when:
+    - ansible_os_family == "Debian"
+    - ansible_pkg_mgr == "apt"
+  tags:
+    - install
+
+- name: "[Debian/Ubuntu] Install Nginx package"
+  ansible.builtin.apt:
+    name: "{{ nginx_package }}"
+    state: present
+  when:
+    - ansible_os_family == "Debian"
+    - ansible_pkg_mgr == "apt"
+  tags:
+    - install
+
+- name: "[Debian/Ubuntu] Ensure document root exists"
+  ansible.builtin.file:
+    path: "{{ nginx_doc_root }}"
+    state: directory
+    mode: "0755"
+  when:
+    - ansible_os_family == "Debian"
+  tags:
+    - config
+
+- name: "[Debian/Ubuntu] Create nginx default site configuration"
+  ansible.builtin.copy:
+    dest: "/etc/nginx/sites-available/default"
+    content: |
+      server {
+          listen 80 default_server;
+          listen [::]:80 default_server;
+          server_name _;
+          root {{ nginx_doc_root }};
+          index index.html index.htm;
+
+          location / {
+              try_files \$uri \$uri/ =404;
+          }
+      }
+    mode: "0644"
+    backup: yes
+  when:
+    - ansible_os_family == "Debian"
+  notify: restart nginx
+  tags:
+    - config
+
+- name: "[Debian/Ubuntu] Enable default site"
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/default"
+    dest: "/etc/nginx/sites-enabled/default"
+    state: link
+  when:
+    - ansible_os_family == "Debian"
+  notify: restart nginx
+  tags:
+    - config
+
+# ==========================================
+# CentOS/RHEL/Rocky (yum/dnf)
+# ==========================================
+
+- name: "[RedHat] Install EPEL repository (if needed)"
+  ansible.builtin.yum:
+    name: epel-release
+    state: present
+  when:
+    - ansible_os_family == "RedHat"
+  notify: restart nginx
+  tags:
+    - install
+
+- name: "[RedHat] Install Nginx package"
+  ansible.builtin.package:
+    name: "{{ nginx_package }}"
+    state: present
+  when:
+    - ansible_os_family == "RedHat"
+  tags:
+    - install
+
+- name: "[RedHat] Create document root directory"
+  ansible.builtin.file:
+    path: "{{ nginx_doc_root }}"
+    state: directory
+    mode: "0755"
+  when:
+    - ansible_os_family == "RedHat"
+  tags:
+    - config
+
+- name: "[RedHat] Create nginx default site configuration"
+  ansible.builtin.copy:
+    dest: "/etc/nginx/conf.d/default.conf"
+    content: |
+      server {
+          listen 80 default_server;
+          listen [::]:80 default_server;
+          server_name _;
+          root {{ nginx_doc_root }};
+          index index.html index.htm;
+
+          location / {
+              try_files \$uri \$uri/ =404;
+          }
+      }
+    mode: "0644"
+    backup: yes
+  when:
+    - ansible_os_family == "RedHat"
+  notify: restart nginx
+  tags:
+    - config
+
+# ==========================================
+# Common tasks (all platforms)
+# ==========================================
+
+- name: Deploy custom index.html
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ nginx_doc_root }}/index.html"
+    mode: "0644"
+    backup: yes
+  notify: restart nginx
+  tags:
+    - deploy
+
+- name: Configure firewall to allow HTTP traffic
+  block:
+    - name: "[Debian/Ubuntu] Allow HTTP in ufw"
+      ansible.builtin.ufw:
+        rule: allow
+        port: "{{ nginx_listen_port }}"
+        proto: tcp
+      when:
+        - ansible_os_family == "Debian"
+
+    - name: "[RedHat] Allow HTTP in firewalld"
+      ansible.posix.firewalld:
+        port: "{{ nginx_listen_port }}/tcp"
+        permanent: yes
+        state: enabled
+        immediate: yes
+      when:
+        - ansible_os_family == "RedHat"
+  rescue:
+    - name: "[Firewall] Firewall configuration failed - continuing anyway"
+      ansible.builtin.debug:
+        msg: "Firewall configuration failed, but continuing with deployment"
+  when:
+    - ansible_os_family in ["RedHat", "Debian"]
+  ignore_errors: yes
+  tags:
+    - firewall
+
+- name: Ensure Nginx service is started and enabled (systemd)
+  ansible.builtin.service:
+    name: "{{ nginx_service }}"
+    state: started
+    enabled: yes
+  failed_when: false
+  when:
+    - ansible_os_family not in ["Alpine"]
+  tags:
+    - service

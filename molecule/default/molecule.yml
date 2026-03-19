@@ -1,0 +1,36 @@
+---
+driver:
+  name: docker
+
+platforms:
+  - name: instance-alpine
+    image: alpine:latest
+    pre_build_image: true
+    command: "sleep infinity"
+    privileged: true
+    published_ports:
+      - "8081:80"
+    user: root
+  - name: instance-ubuntu
+    image: ubuntu:22.04
+    pre_build_image: true
+    command: "sleep infinity"
+    privileged: true
+    published_ports:
+      - "8082:80"
+    user: root
+
+provisioner:
+  name: ansible
+  playbooks:
+    converge: converge.yml
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/roles"
+
+scenario:
+  name: default
+  test_sequence:
+    - create
+    - prepare
+    - converge
+    - destroy
